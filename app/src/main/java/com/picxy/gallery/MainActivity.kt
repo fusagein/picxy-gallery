@@ -7,15 +7,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaPlayer
 import android.net.Uri
-import android.view.Surface
-import android.view.SurfaceTexture
-import android.view.TextureView
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Size
+import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,9 +20,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.rememberTransformable
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
@@ -326,12 +323,6 @@ private fun Viewer(item: MediaItem, onClose: () -> Unit, onDelete: () -> Unit, o
     var full by remember { mutableStateOf<ImageBitmap?>(null) }
     var scale by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-        val newScale = (scale * zoomChange).coerceIn(1f, 5f)
-        scale = newScale
-        offset = if (newScale <= 1f) Offset.Zero else offset + panChange
-    }
-
     LaunchedEffect(item.id) {
         scale = 1f
         offset = Offset.Zero
@@ -372,7 +363,13 @@ private fun Viewer(item: MediaItem, onClose: () -> Unit, onDelete: () -> Unit, o
                             translationX = offset.x,
                             translationY = offset.y
                         )
-                        .transformable(transformState)
+                        .pointerInput(item.id) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                scale = newScale
+                                offset = if (newScale <= 1f) Offset.Zero else offset + pan
+                            }
+                        }
                 )
             }
         }
@@ -416,9 +413,8 @@ private fun decodeFull(context: android.content.Context, uri: Uri): Bitmap? = tr
 
 @Composable
 private fun VideoSurface(uri: Uri, poster: ImageBitmap?, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    var player by remember(uri) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(uri) { mutableStateOf(false) }
+    var attached by remember(uri) { mutableStateOf<VideoView?>(null) }
 
     Box(modifier = modifier) {
         poster?.let {
@@ -426,30 +422,20 @@ private fun VideoSurface(uri: Uri, poster: ImageBitmap?, modifier: Modifier = Mo
         }
         AndroidView(
             factory = { ctx ->
-                TextureView(ctx).apply {
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                            player = MediaPlayer().apply {
-                                setDataSource(context, uri)
-                                setSurface(Surface(st))
-                                isLooping = true
-                                setOnPreparedListener { mp -> mp.start(); playing = true }
-                                setOnErrorListener { _, _, _ -> true }
-                                prepareAsync()
-                            }
-                        }
-
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            player?.runCatching { release() }
-                            player = null
-                            playing = false
-                            return true
-                        }
-
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                VideoView(ctx).apply {
+                    setVideoURI(uri)
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = true
+                        start()
+                        playing = true
                     }
+                    setOnErrorListener { _, _, _ -> true }
+                    attached = this
                 }
+            },
+            onRelease = { v ->
+                v.stopPlayback()
+                attached = null
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -457,14 +443,13 @@ private fun VideoSurface(uri: Uri, poster: ImageBitmap?, modifier: Modifier = Mo
             modifier = Modifier
                 .fillMaxSize()
                 .clickable {
-                    player?.let { mp ->
-                        if (mp.isPlaying) {
-                            mp.pause()
-                            playing = false
-                        } else {
-                            mp.start()
-                            playing = true
-                        }
+                    val v = attached ?: return@clickable
+                    if (v.isPlaying) {
+                        v.pause()
+                        playing = false
+                    } else {
+                        v.start()
+                        playing = true
                     }
                 }
         ) {
@@ -477,7 +462,7 @@ private fun VideoSurface(uri: Uri, poster: ImageBitmap?, modifier: Modifier = Mo
                         .background(PicxyColors.SurfaceElevated.copy(alpha = 0.85f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("▶", color = PicxyColors.PureWhite, style = MaterialTheme.typography.headlineSmall)
+                    Text("\u25B6", color = PicxyColors.PureWhite, style = MaterialTheme.typography.headlineSmall)
                 }
             }
         }
