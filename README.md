@@ -11,6 +11,7 @@ Part of the **PICXY Suite** (`Media`) — a 100% native minimalist Android app c
 - Fullscreen **immersive viewer** with tap-to-reveal chrome and instant share
 - Native **delete** with confirmation and live grid refresh
 - Built, tested, linted, and signed 100% on GitHub Actions
+- **Albums, search & sort** — bucket-filter chips, instant name search, newest/oldest/A→Z toggle
 
 ---
 
@@ -26,3 +27,18 @@ Part of the **PICXY Suite** (`Media`) — a 100% native minimalist Android app c
 | Secondary White | `#EDEDE8` |
 | Soft White | `#E3E3DC` |
 
+## 🏗 Architecture
+Single-Activity Jetpack Compose UI over a MediaStore query layer (`MainActivity` grid + fullscreen viewer + VideoView playback). Pure grouping/formatting logic lives in `GalleryLogic` and is unit-tested on the JVM.
+
+> **Manifest note:** `allowBackup="false"` — app data is excluded from Android cloud/device backups.
+
+## 🔐 Permissions
+- `android.permission.READ_MEDIA_IMAGES`
+- `android.permission.READ_MEDIA_VIDEO`
+- `android.permission.READ_EXTERNAL_STORAGE`
+
+All permissions are requested at runtime with an explanation; nothing is uploaded — every operation is local to the device.
+
+## ✅ Testing
+- `./gradlew testDebugUnitTest` — bucket grouping, label formatting, decode sizing — pure JVM, no device needed.
+- CI on every push: debug + release assemble, `bundleRelease`, non-blocking osv-scanner dependency report, and SHA-256 checksums published with the GitHub release.

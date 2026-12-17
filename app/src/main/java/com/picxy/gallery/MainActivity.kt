@@ -36,12 +36,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +83,7 @@ data class MediaItem(
     val uri: Uri,
     val name: String,
     val isVideo: Boolean,
+    val bucket: String,
     val dateAdded: Long
 )
 
@@ -87,7 +92,8 @@ private fun loadMedia(context: Context): List<MediaItem> {
     val projection = arrayOf(
         MediaStore.MediaColumns._ID,
         MediaStore.MediaColumns.DISPLAY_NAME,
-        MediaStore.MediaColumns.DATE_ADDED
+        MediaStore.MediaColumns.DATE_ADDED,
+        MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME
     )
     val sources = listOf(
         MediaStore.Images.Media.EXTERNAL_CONTENT_URI to false,
@@ -101,6 +107,7 @@ private fun loadMedia(context: Context): List<MediaItem> {
             val idIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val nameIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
             val dateIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val bucketIdx = c.getColumnIndex(MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME)
             while (c.moveToNext()) {
                 val id = c.getLong(idIdx)
                 items += MediaItem(
@@ -108,6 +115,7 @@ private fun loadMedia(context: Context): List<MediaItem> {
                     uri = ContentUris.withAppendedId(base, id),
                     name = c.getString(nameIdx) ?: "Untitled",
                     isVideo = isVideo,
+                    bucket = if (bucketIdx >= 0) c.getString(bucketIdx) ?: "Other" else "Other",
                     dateAdded = c.getLong(dateIdx)
                 )
             }
@@ -204,6 +212,21 @@ private fun GalleryGrid() {
     var items by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     var selected by remember { mutableStateOf<MediaItem?>(null) }
     var version by remember { mutableStateOf(0) }
+    var filterBucket by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    var sortMode by remember { mutableStateOf(0) } // 0 newest · 1 oldest · 2 name
+    val visible = remember(items, filterBucket, search, sortMode) {
+        val filtered = items.filter {
+            (filterBucket == null || it.bucket == filterBucket) &&
+                (search.isBlank() || it.name.contains(search.trim(), ignoreCase = true))
+        }
+        when (sortMode) {
+            1 -> filtered.sortedBy { it.dateAdded }
+            2 -> filtered.sortedBy { it.name.lowercase() }
+            else -> filtered
+        }
+    }
+    val albums = remember(items) { items.map { it.bucket }.distinct().sorted() }
     val scope = rememberCoroutineScope()
 
     fun refresh() {
@@ -225,7 +248,67 @@ private fun GalleryGrid() {
                     Text(GalleryLogic.libraryLabel(items.size), style = MaterialTheme.typography.headlineMedium, color = PicxyColors.PureWhite)
                 }
             }
-            if (items.isEmpty()) {
+            // search + sort
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    singleLine = true,
+                    placeholder = { Text("Search media", color = PicxyColors.TextMuted, style = MaterialTheme.typography.bodyMedium) },
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = PicxyColors.PureWhite,
+                        unfocusedTextColor = PicxyColors.PureWhite,
+                        focusedBorderColor = PicxyColors.OffWhite,
+                        unfocusedBorderColor = PicxyColors.Hairline,
+                        cursorColor = PicxyColors.PureWhite,
+                        focusedContainerColor = PicxyColors.SurfaceDark,
+                        unfocusedContainerColor = PicxyColors.SurfaceDark
+                    )
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(PicxyColors.SurfaceElevated)
+                        .clickable { sortMode = (sortMode + 1) % 3 }
+                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        when (sortMode) { 1 -> "Oldest"; 2 -> "A\u2192Z"; else -> "Newest" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PicxyColors.PureWhite
+                    )
+                }
+            }
+            // album filter chips
+            if (albums.size > 1) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowItems(listOf<String?>(null) + albums) { bucket ->
+                        val active = filterBucket == bucket
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (active) PicxyColors.PureWhite else PicxyColors.SurfaceDark)
+                                .clickable { filterBucket = bucket }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                bucket ?: "All",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) PicxyColors.PureBlack else PicxyColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+            if (visible.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("No media found", style = MaterialTheme.typography.bodyLarge, color = PicxyColors.TextMuted)
                 }
@@ -237,7 +320,7 @@ private fun GalleryGrid() {
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(items, key = { it.id }) { item ->
+                    items(visible, key = { it.id }) { item ->
                         ThumbGridCell(item = item, onClick = { selected = item })
                     }
                 }
