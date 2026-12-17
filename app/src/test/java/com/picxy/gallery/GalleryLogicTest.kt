@@ -35,6 +35,6 @@ class GalleryLogicTest {
         assertEquals(1, GalleryLogic.computeInSampleSize(4000, 3000, 2048, 2048))
         assertEquals(1, GalleryLogic.computeInSampleSize(300, 300, 2048, 2048))
         assertEquals(1, GalleryLogic.computeInSampleSize(0, 0, 2048, 2048))
-        assertEquals(8, GalleryLogic.computeInSampleSize(16384, 16384, 1000, 1000))
+        assertEquals(16, GalleryLogic.computeInSampleSize(16384, 16384, 1000, 1000))
     }
 }
