@@ -90,29 +90,29 @@ jobs:
       - name: Prepare Release Artifacts
         run: |
           mkdir -p release-apks
-          cp app/build/outputs/apk/release/app-release.apk release-apks/PICXY-Gallery-v1.0.0-release.apk
-          cp app/build/outputs/apk/debug/app-debug.apk release-apks/PICXY-Gallery-v1.0.0-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk release-apks/PICXY-Gallery-v1.1.0-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release-apks/PICXY-Gallery-v1.1.0-debug.apk
           ls -lh release-apks/
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PICXY-Gallery-v1.0.0-APKs
+          name: PICXY-Gallery-v1.1.0-APKs
           path: release-apks/*.apk
 
-      - name: Publish GitHub Release v1.0.0
+      - name: Publish GitHub Release v1.1.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "PICXY Gallery v1.0.0 — PICXY Suite"
+          tag_name: v1.1.0
+          name: "PICXY Gallery v1.1.0 — PICXY Suite"
           body: |
-            ## PICXY Gallery v1.0.0 (PICXY Suite · Media)
+            ## PICXY Gallery v1.1.0 (PICXY Suite · Media)
             - **Native MediaStore grid**: every photo & video on device, grouped newest-first with async thumbnails
             - **Fullscreen viewer**: immersive edge-to-edge preview with share & delete
             - **Zero trackers, zero ads**: 100% native Kotlin + Jetpack Compose
-            **Install:** Download `PICXY-Gallery-v1.0.0-release.apk` (signed & R8 minified).
+            **Install:** Download `PICXY-Gallery-v1.1.0-release.apk` (signed & R8 minified).
           files: |
-            release-apks/PICXY-Gallery-v1.0.0-release.apk
-            release-apks/PICXY-Gallery-v1.0.0-debug.apk
+            release-apks/PICXY-Gallery-v1.1.0-release.apk
+            release-apks/PICXY-Gallery-v1.1.0-debug.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

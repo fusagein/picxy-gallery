@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaPlayer
 import android.net.Uri
+import android.view.Surface
+import android.view.SurfaceTexture
+import android.view.TextureView
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -19,6 +24,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.rememberTransformable
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,10 +57,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -215,7 +225,7 @@ private fun GalleryGrid() {
             ) {
                 Column {
                     Text("PICXY GALLERY", style = MaterialTheme.typography.labelMedium, color = PicxyColors.TextSecondary)
-                    Text("Library (${items.size})", style = MaterialTheme.typography.headlineMedium, color = PicxyColors.PureWhite)
+                    Text(GalleryLogic.libraryLabel(items.size), style = MaterialTheme.typography.headlineMedium, color = PicxyColors.PureWhite)
                 }
             }
             if (items.isEmpty()) {
@@ -312,11 +322,20 @@ private fun ThumbGridCell(item: MediaItem, onClick: () -> Unit) {
 private fun Viewer(item: MediaItem, onClose: () -> Unit, onDelete: () -> Unit, onShare: () -> Unit) {
     val context = LocalContext.current
     var chrome by remember { mutableStateOf(true) }
-    var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
-    var full by remember { mutableStateOf<Bitmap?>(null) }
+    var poster by remember { mutableStateOf<ImageBitmap?>(null) }
+    var full by remember { mutableStateOf<ImageBitmap?>(null) }
+    var scale by remember { mutableStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        val newScale = (scale * zoomChange).coerceIn(1f, 5f)
+        scale = newScale
+        offset = if (newScale <= 1f) Offset.Zero else offset + panChange
+    }
 
     LaunchedEffect(item.id) {
-        full = withContext(Dispatchers.IO) {
+        scale = 1f
+        offset = Offset.Zero
+        poster = withContext(Dispatchers.IO) {
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
                     context.contentResolver.loadThumbnail(item.uri, Size(1600, 1600), null)
@@ -330,13 +349,32 @@ private fun Viewer(item: MediaItem, onClose: () -> Unit, onDelete: () -> Unit, o
             } catch (e: Exception) {
                 null
             }
+        }?.asImageBitmap()
+        if (!item.isVideo) {
+            full = withContext(Dispatchers.IO) { decodeFull(context, item.uri) }?.asImageBitmap()
         }
-        bitmap = full?.asImageBitmap()
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).clickable { chrome = !chrome }) {
-        bitmap?.let {
-            Image(bitmap = it, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        if (item.isVideo) {
+            VideoSurface(uri = item.uri, poster = poster, modifier = Modifier.fillMaxSize())
+        } else {
+            (full ?: poster)?.let {
+                Image(
+                    bitmap = it,
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offset.x,
+                            translationY = offset.y
+                        )
+                        .transformable(transformState)
+                )
+            }
         }
         if (chrome) {
             Row(
@@ -360,10 +398,87 @@ private fun Viewer(item: MediaItem, onClose: () -> Unit, onDelete: () -> Unit, o
                     .padding(16.dp)
             ) {
                 Text(item.name, style = MaterialTheme.typography.labelLarge, color = PicxyColors.PureWhite, maxLines = 1)
-                val fmt = remember(item.dateAdded) {
-                    SimpleDateFormat("MMM d, yyyy · HH:mm", Locale.US).format(Date(item.dateAdded * 1000))
+                Text(GalleryLogic.formatDate(item.dateAdded), style = MaterialTheme.typography.labelSmall, color = PicxyColors.TextSecondary)
+            }
+        }
+    }
+}
+
+private fun decodeFull(context: android.content.Context, uri: Uri): Bitmap? = try {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    val sample = GalleryLogic.computeInSampleSize(bounds.outWidth, bounds.outHeight, 2048, 2048)
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+} catch (e: Exception) {
+    null
+}
+
+@Composable
+private fun VideoSurface(uri: Uri, poster: ImageBitmap?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var player by remember(uri) { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember(uri) { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        poster?.let {
+            Image(bitmap = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+        AndroidView(
+            factory = { ctx ->
+                TextureView(ctx).apply {
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                            player = MediaPlayer().apply {
+                                setDataSource(context, uri)
+                                setSurface(Surface(st))
+                                isLooping = true
+                                setOnPreparedListener { mp -> mp.start(); playing = true }
+                                setOnErrorListener { _, _, _ -> true }
+                                prepareAsync()
+                            }
+                        }
+
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                            player?.runCatching { release() }
+                            player = null
+                            playing = false
+                            return true
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                    }
                 }
-                Text(fmt, style = MaterialTheme.typography.labelSmall, color = PicxyColors.TextSecondary)
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable {
+                    player?.let { mp ->
+                        if (mp.isPlaying) {
+                            mp.pause()
+                            playing = false
+                        } else {
+                            mp.start()
+                            playing = true
+                        }
+                    }
+                }
+        ) {
+            if (!playing) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(PicxyColors.SurfaceElevated.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("▶", color = PicxyColors.PureWhite, style = MaterialTheme.typography.headlineSmall)
+                }
             }
         }
     }
