@@ -47,6 +47,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.picxy.gallery.ui.glass.ProvideGlassBackdrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.picxy.gallery.ui.glass.GlassChip
 import com.picxy.gallery.ui.theme.PicxyColors
 import com.picxy.gallery.ui.theme.PicxyGalleryTheme
 import kotlinx.coroutines.Dispatchers
@@ -133,7 +137,15 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             PicxyGalleryTheme {
-                GalleryApp()
+                val picxyBackdrop = rememberLayerBackdrop {
+                    drawRect(PicxyColors.PureBlack)
+                    drawContent()
+                }
+                ProvideGlassBackdrop(picxyBackdrop) {
+                    Box(Modifier.fillMaxSize().layerBackdrop(picxyBackdrop)) {
+                        GalleryApp()
+                    }
+                }
             }
         }
     }
@@ -270,19 +282,11 @@ private fun GalleryGrid() {
                         unfocusedContainerColor = PicxyColors.SurfaceDark
                     )
                 )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PicxyColors.SurfaceElevated)
-                        .clickable { sortMode = (sortMode + 1) % 3 }
-                        .padding(horizontal = 12.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        when (sortMode) { 1 -> "Oldest"; 2 -> "A\u2192Z"; else -> "Newest" },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = PicxyColors.PureWhite
-                    )
-                }
+                GlassChip(
+                    label = when (sortMode) { 1 -> "Oldest"; 2 -> "A\u2192Z"; else -> "Newest" },
+                    onClick = { sortMode = (sortMode + 1) % 3 },
+                    selected = sortMode != 0
+                )
             }
             // album filter chips
             if (albums.size > 1) {
@@ -292,19 +296,11 @@ private fun GalleryGrid() {
                 ) {
                     rowItems(listOf<String?>(null) + albums) { bucket ->
                         val active = filterBucket == bucket
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (active) PicxyColors.PureWhite else PicxyColors.SurfaceDark)
-                                .clickable { filterBucket = bucket }
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                bucket ?: "All",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (active) PicxyColors.PureBlack else PicxyColors.TextSecondary
-                            )
-                        }
+                        GlassChip(
+                            label = bucket ?: "All",
+                            onClick = { filterBucket = bucket },
+                            selected = active
+                        )
                     }
                 }
             }
